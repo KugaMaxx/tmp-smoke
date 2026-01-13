@@ -13,6 +13,45 @@ from multiprocessing import Pool
 import datasets
 
 
+def calculate_optimal_layout(num_slices, slice_height, slice_width):
+    """
+    Calculate optimal num_rows and num_cols to achieve aspect ratio close to 1:1.
+    
+    :param num_slices: Total number of slices (NZP)
+    :param slice_height: Height of each slice (NYP)
+    :param slice_width: Width of each slice (NXP)
+    :return: Tuple of (optimal_num_rows, optimal_num_cols)
+    """
+    import math
+    
+    best_ratio_diff = float('inf')
+    best_rows, best_cols = 1, num_slices
+    
+    # Try different combinations of rows and cols
+    for rows in range(1, num_slices + 1):
+        if num_slices % rows == 0:  # Ensure exact division
+            cols = num_slices // rows
+        else:
+            cols = math.ceil(num_slices / rows)  # Allow padding if necessary
+        
+        # Calculate the total dimensions of the final image
+        total_height = rows * slice_height
+        total_width = cols * slice_width
+        
+        # Calculate aspect ratio (width/height)
+        aspect_ratio = total_width / total_height
+        
+        # Calculate how far this is from 1:1 ratio
+        ratio_diff = abs(aspect_ratio - 1.0)
+        
+        # Update best configuration if this is closer to 1:1
+        if ratio_diff < best_ratio_diff:
+            best_ratio_diff = ratio_diff
+            best_rows, best_cols = rows, cols
+    
+    return best_rows, best_cols
+
+
 def extract_time(file_name):
     # extract time using regular expressions 
     match = re.match(r".*_(\d+)_(\d+)p(\d+)", file_name)
@@ -111,7 +150,7 @@ def plot3d_to_flipbook(
     images = [image_data[:, :, i] for i in range(NZP)]
 
     # Auto-calculate optimal num_rows and num_cols if not explicitly set
-    best_num_rows, best_num_cols = calculate_optimal_layout(NZP, NYP, NXP)
+    best_num_rows, best_num_cols = calculate_optimal_layout(NZP, NXP, NYP)
     if args.num_rows is None and args.num_cols is None:
         args.num_rows, args.num_cols = best_num_rows, best_num_cols
         # print(f"Auto-calculated layout: {args.num_rows} rows x {args.num_cols} cols")
