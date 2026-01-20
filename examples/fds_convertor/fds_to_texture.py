@@ -147,10 +147,12 @@ def plot3d_to_flipbook(
     image_data = ((image_data - args.min_value) / (args.max_value - args.min_value) * 255.0).astype(np.uint8)
 
     # padding images
-    images = [image_data[:, :, i] for i in range(NZP)]
+    # plot 3d store cell corner, however, we want cell centered data for better visualization
+    # here we simply remove the last slice in each dimension
+    images = [image_data[:-1, :-1, i] for i in range(NZP - 1)]
 
     # Auto-calculate optimal num_rows and num_cols if not explicitly set
-    best_num_rows, best_num_cols = calculate_optimal_layout(NZP, NXP, NYP)
+    best_num_rows, best_num_cols = calculate_optimal_layout(NZP - 1, NXP - 1, NYP - 1)
     if args.num_rows is None and args.num_cols is None:
         args.num_rows, args.num_cols = best_num_rows, best_num_cols
         # print(f"Auto-calculated layout: {args.num_rows} rows x {args.num_cols} cols")
@@ -160,13 +162,13 @@ def plot3d_to_flipbook(
 
     num_images = args.num_rows * args.num_cols
     if len(images) < num_images:
-        print(f"Warning: num_rows * num_cols ({args.num_rows * args.num_cols}) is greater than NZP ({NZP}). "
+        print(f"Warning: num_rows * num_cols ({args.num_rows * args.num_cols}) is greater than NZP ({NZP - 1}). "
               "Will add empty slices to fit.")
         # Add empty slices to fit the required number of images
         images += [np.zeros_like(images[0])] * (num_images - len(images))
 
     elif len(images) > num_images:
-        print(f"Warning: num_rows * num_cols ({args.num_rows * args.num_cols}) is less than NZP ({NZP}). "
+        print(f"Warning: num_rows * num_cols ({args.num_rows * args.num_cols}) is less than NZP ({NZP - 1}). "
               "Will delete some slices to fit.")
         # Truncate the list to fit the required number of images
         images = images[:num_images]
