@@ -50,7 +50,7 @@ def parse_args():
         "--trust_remote_code",
         action="store_true",
         default=True,
-        help="PWhether to trust the execution of code from datasets/models defined on the Huggingface.",
+        help="Whether to trust the execution of code from datasets/models defined on the Huggingface.",
     )
 
     # dataset
@@ -267,7 +267,7 @@ def prepare_dataset(args):
         dataset["validation"] = dataset["validation"].select(args.validation_ids)
 
     # Transform the dataset
-    def preprocess(examples):
+    def preprocess(examples):   
         # Preprocess the images
         image_transforms = transforms.Compose(
             [

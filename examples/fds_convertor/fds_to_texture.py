@@ -152,7 +152,7 @@ def plot3d_to_flipbook(
     images = [image_data[:-1, :-1, i] for i in range(NZP - 1)]
 
     # Auto-calculate optimal num_rows and num_cols if not explicitly set
-    best_num_rows, best_num_cols = calculate_optimal_layout(NZP - 1, NXP - 1, NYP - 1)
+    best_num_rows, best_num_cols = calculate_optimal_layout(NZP - 1, NYP - 1, NXP - 1)
     if args.num_rows is None and args.num_cols is None:
         args.num_rows, args.num_cols = best_num_rows, best_num_cols
         # print(f"Auto-calculated layout: {args.num_rows} rows x {args.num_cols} cols")
@@ -175,8 +175,8 @@ def plot3d_to_flipbook(
 
     # convert to flipbook image
     rows = []
-    for i in range(0, num_images, args.num_rows):
-        row = np.hstack(images[i:i + args.num_rows])
+    for i in range(0, num_images, args.num_cols):
+        row = np.hstack(images[i:i + args.num_cols])
         rows.append(row)
 
     return np.vstack(rows)
