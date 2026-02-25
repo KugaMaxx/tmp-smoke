@@ -520,7 +520,7 @@ if __name__ == "__main__":
     log_validation(args, model, dataloader, global_step, writer)
 
     # Save the final model
-    model.save_pretrained(Path(args.output_dir) / args.model_name)
+    model.save_pretrained(Path(args.output_dir))
     
     # Finish logging
     logger.info(f"Finished!")
