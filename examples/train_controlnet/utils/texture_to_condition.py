@@ -25,17 +25,17 @@ def convert_texture_to_heatmap(image, min_value, max_value, num_rows, num_cols):
     texture_height, texture_width = np_texture.shape
     
     # Calculate dimensions of each individual slice
-    slice_height = texture_height // num_cols
-    slice_width = texture_width // num_rows
+    slice_height = texture_height // num_rows
+    slice_width = texture_width // num_cols
     
     # Extract individual slices from the flipbook
     slices = []
-    for col in range(num_cols):
-        for row in range(num_rows):
+    for row in range(num_rows):
+        for col in range(num_cols):
             # Calculate the position of this slice in the flipbook
-            y_start = col * slice_height
+            y_start = row * slice_height
             y_end = y_start + slice_height
-            x_start = row * slice_width
+            x_start = col * slice_width
             x_end = x_start + slice_width
             
             # Extract the slice
