@@ -178,17 +178,17 @@ if __name__ == '__main__':
         # Convert textures to volumes
         gt_volume = texture_to_volume(
             gt_texture,
-            batch["min_value"],
-            batch["max_value"],
-            batch["num_rows"],
-            batch["num_cols"],
+            batch["min_value"][0],
+            batch["max_value"][0],
+            batch["num_rows"][0],
+            batch["num_cols"][0],
         )
         pred_volume = texture_to_volume(
             pred_texture,
-            batch["min_value"],
-            batch["max_value"],
-            batch["num_rows"],
-            batch["num_cols"],
+            batch["min_value"][0],
+            batch["max_value"][0],
+            batch["num_rows"][0],
+            batch["num_cols"][0],
         )
 
         # === Export image ===
@@ -197,8 +197,8 @@ if __name__ == '__main__':
         image_path.parent.mkdir(parents=True, exist_ok=True)
 
         # Create a grid
-        grid = pv.ImageData(dimensions=gt_volume.shape)
-        opacity = gt_volume.transpose(2, 1, 0).flatten().reshape(-1, 1) / 10
+        grid = pv.ImageData(dimensions=pred_volume.shape)
+        opacity = pred_volume.transpose(2, 1, 0).flatten().reshape(-1, 1) / 10
         scalars = np.zeros_like(grid.points)
         if np.all(opacity == 0): opacity[0] = 1.0  # in case of empty volume
         scalars = 255 * np.hstack((scalars, opacity))
