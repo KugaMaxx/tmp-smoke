@@ -29,21 +29,21 @@ def texture_to_volume(texture, min_value, max_value, num_rows, num_cols):
     texture_height, texture_width = np_texture.shape
     
     # Calculate dimensions of each individual slice
-    slice_height = texture_height // num_cols
-    slice_width = texture_width // num_rows
+    slice_height = texture_height // num_rows
+    slice_width = texture_width // num_cols
     
     # Extract individual slices from the flipbook
     slices = []
-    for col in range(num_cols):
-        for row in range(num_rows):
+    for row in range(num_rows):
+        for col in range(num_cols):
             # Calculate the position of this slice in the flipbook
-            y_start = col * slice_height
-            y_end = y_start + slice_height
-            x_start = row * slice_width
-            x_end = x_start + slice_width
+            r_start = row * slice_height
+            r_end = r_start + slice_height
+            c_start = col * slice_width
+            c_end = c_start + slice_width
             
             # Extract the slice
-            slice_data = np_texture[y_start:y_end, x_start:x_end]
+            slice_data = np_texture[r_start:r_end, c_start:c_end]
             slices.append(slice_data)
     
     # Stack slices to form 3D volume [height, width, depth]
