@@ -44,6 +44,7 @@ def texture_to_volume(texture, min_value, max_value, num_rows, num_cols):
             
             # Extract the slice
             slice_data = np_texture[r_start:r_end, c_start:c_end]
+            slice_data = np.flip(slice_data, axis=0)
             slices.append(slice_data)
     
     # Stack slices to form 3D volume [height, width, depth]
@@ -206,6 +207,7 @@ if __name__ == '__main__':
         # Volume rendering
         plotter.add_volume(grid, scalars=scalars.astype(np.uint8), cmap='gray', opacity='linear')
         plotter.add_text(str(i), position='upper_left', font_size=20, color='black')
+        plotter.camera.azimuth = 180
         plotter.screenshot(image_path)
         plotter.clear_actors()
 
