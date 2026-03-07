@@ -12,6 +12,8 @@ from diffusers import StableDiffusionPipeline
 import openvdb
 import pyvista as pv
 
+from lychee_smore.utils import Metrics
+
 
 def texture_to_volume(texture, min_value, max_value, num_rows, num_cols):
     """
@@ -147,6 +149,7 @@ if __name__ == '__main__':
         shuffle=False,
         collate_fn=lambda batch: {
             'case': [item['case'] for item in batch],
+            'image': [item['image'].convert('RGB') for item in batch],
             'pixel_values': [item['image'].convert('RGB') for item in batch],
             'texts': [item['text'] for item in batch],
             'num_rows': [item['num_rows'] for item in batch],
@@ -191,6 +194,13 @@ if __name__ == '__main__':
             batch["num_rows"][0],
             batch["num_cols"][0],
         )
+
+        # # Evaluation if needed
+        # metrics = Metrics(device=args.device)
+        # batch['image'] = [item.resize(results['images'][0].size) for item in batch['image']]
+        # metrics.update(results['images'], batch['image'])
+        # metrics.compute()
+        # print(metrics.summarize())
 
         # === Export image ===
         # Define the image path
