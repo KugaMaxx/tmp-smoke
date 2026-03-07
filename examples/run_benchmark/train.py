@@ -34,8 +34,6 @@ def parse_args():
     parser.add_argument(
         "--model_name",
         type=str,
-        default=None,
-        choices=["field", "adlstm", "dalle"],
         required=True,
         help="Select the specific model to train.",
     )

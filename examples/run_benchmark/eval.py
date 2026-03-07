@@ -32,8 +32,8 @@ def parse_args():
     parser.add_argument(
         "--model_name",
         type=str,
-        default=None,
-        choices=["field", "adlstm", "dalle"],
+        required=True,
+        choices=["adlstm", "field", "dalle"],
         help="Select the specific model to evaluate."
     )
     parser.add_argument(
@@ -53,7 +53,7 @@ def parse_args():
     parser.add_argument(
         '--dataset_name_or_path',
         type=str,
-        default='/home/dszh/workspace/tmp-smoke/Python/data/demo',
+        required=True,
         help="Path to dataset or dataset identifier from huggingface.co/datasets.",
     )
     parser.add_argument(
@@ -233,6 +233,7 @@ if __name__ == "__main__":
     # Load the trained model
     model = prepare_model(args.model_name, pretrained_path=args.pretrained_path)
     model = model.to(args.device)
+    model.eval()
 
     # Load evaluation data
     dataloader = prepare_dataset(args)
@@ -246,11 +247,10 @@ if __name__ == "__main__":
 
     # Final validation after all epochs
     logger.info("============ Model Evaluation ============")
-    model.eval()
     with torch.no_grad():
         progress_bar = tqdm(dataloader, desc="Evaluating")
         
-        for step, batch in enumerate(progress_bar):
+        for i, batch in enumerate(progress_bar):
             # Move batch to device
             batch = {
                 k: v.to(args.device) if isinstance(v, torch.Tensor) else v
