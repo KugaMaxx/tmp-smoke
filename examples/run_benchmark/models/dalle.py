@@ -411,11 +411,12 @@ class PreShiftToken(nn.Module):
 
     def forward(self, x, cache=None, cache_key=None, **kwargs):
         seq_len, image_size, text_len = self.seq_len, self.image_size, self.text_len
+        shift_key = f'shift_{cache_key}' if cache_key is not None else None
 
-        if cache is not None and cache_key in cache:
+        if cache is not None and shift_key is not None and shift_key in cache:
             offset = cache['offset']
             assert offset >= text_len, "cached inference for text is not supported"
-            q = cache[cache_key]
+            q = cache[shift_key]
             assert isinstance(q, deque) and len(q) == image_size
 
             x_top, x_left, *x_pass = x[:, -1].chunk(4, dim=-1)
@@ -427,7 +428,7 @@ class PreShiftToken(nn.Module):
                 x_left = torch.zeros_like(x_left)
 
             x = torch.cat((x_top, x_left, *x_pass), dim=-1)
-            return self.fn(x[:, None], cache=cache, **kwargs)
+            return self.fn(x[:, None], cache=cache, cache_key=cache_key, **kwargs)
 
         n = x.shape[1]
         padding = seq_len - n + 1
@@ -462,7 +463,7 @@ class PreShiftToken(nn.Module):
         x_img = x_img[:, :-padding]
         x = torch.cat((x_text, x_img), dim = 1)
 
-        if cache is not None:
+        if cache is not None and shift_key is not None:
             dummy_top, dummy_left, *_ = x[:, -1].chunk(4, dim=-1)
             dummy_top, dummy_left = torch.zeros_like(dummy_top), torch.zeros_like(dummy_left)
 
@@ -472,9 +473,9 @@ class PreShiftToken(nn.Module):
                 q.append((dummy_top, dummy_left))
             for i in range(x_img.shape[1]):
                 q.append(x_img[:, i].chunk(4, dim=-1)[:2])
-            cache[cache_key] = q
+            cache[shift_key] = q
 
-        return self.fn(x, cache=cache, **kwargs)
+        return self.fn(x, cache=cache, cache_key=cache_key, **kwargs)
 
 
 class Attention(nn.Module):
@@ -611,7 +612,11 @@ class SequentialSequence(nn.Module):
         args = route_args(self.args_route, kwargs, len(self.layers))
         layers_and_args = list(zip(self.layers, args))
 
-        for (f, g), (f_args, g_args) in layers_and_args:
+        for ind, ((f, g), (f_args, g_args)) in enumerate(layers_and_args):
+            if 'cache' in f_args and f_args['cache'] is not None:
+                f_args = {**f_args, 'cache_key': ind}
+            if 'cache' in g_args and g_args['cache'] is not None:
+                g_args = {**g_args, 'cache_key': f'ff_{ind}'}
             x = x + f(x, **f_args)
             x = x + g(x, **g_args)
         return x
@@ -859,19 +864,6 @@ class DALLEModel(PreTrainedModel):
         text_ids = (text_ids * 1E4).long()
         text_ids = text_ids.clamp(0, self.num_text_tokens - 1) + 1 # ensure within vocab range, reserve 0 for padding
 
-        # Convert to image ids
-        image_ids = self.vae.get_codebook_indices(image)
-
-        # Forward pass
-        logits = self._forward(text_ids, image_ids)
-        labels = torch.cat((text_ids, image_ids + self.num_text_tokens), dim = 1)
-
-        # Compute loss
-        logits = logits.transpose(1, 2)
-        loss_text = F.cross_entropy(logits[:, :, :self.text_seq_len], labels[:, :self.text_seq_len])
-        loss_img = F.cross_entropy(logits[:, :, self.text_seq_len:], labels[:, self.text_seq_len:])
-        loss = (loss_text + self.loss_img_weight * loss_img) / (self.loss_img_weight + 1)
-
         # Generate images during inference
         if not self.training:
             pred_images = self._generate_images(text_ids)
@@ -885,9 +877,27 @@ class DALLEModel(PreTrainedModel):
                     mode="bilinear",
                     align_corners=False,
                 )
+            
+            return {
+                'outputs': pred_images,
+                'loss': None
+            }
+
+        # Convert to image ids
+        image_ids = self.vae.get_codebook_indices(image)
+
+        # Forward pass
+        logits = self._forward(text_ids, image_ids)
+        labels = torch.cat((text_ids, image_ids + self.num_text_tokens), dim = 1)
+
+        # Compute loss
+        logits = logits.transpose(1, 2)
+        loss_text = F.cross_entropy(logits[:, :, :self.text_seq_len], labels[:, :self.text_seq_len])
+        loss_img = F.cross_entropy(logits[:, :, self.text_seq_len:], labels[:, self.text_seq_len:])
+        loss = (loss_text + self.loss_img_weight * loss_img) / (self.loss_img_weight + 1)
 
         return {
-            'outputs': None if self.training else pred_images,
+            'outputs': None,
             'loss': loss
         }
 
@@ -906,14 +916,22 @@ class DALLEModel(PreTrainedModel):
 
         text_ids = text_ids[:, :text_seq_len]  # make sure text is within bounds
 
+        cache = {'offset': 0}
         out = text_ids
         for cur_len in range(out.shape[1], total_len):
             is_image = cur_len >= text_seq_len
 
             text_part_ids, image_part_ids = out[:, :text_seq_len], out[:, text_seq_len:]
 
-            logits = self._forward(text_part_ids, image_part_ids)
+            logits = self._forward(text_part_ids, image_part_ids, cache=cache)
             logits = logits[:, -1, :]
+
+            # Update offset: after prefill = text_seq_len + 1 (accounts for <bos>)
+            # After each decode step = +1
+            if cache['offset'] == 0:
+                cache['offset'] = text_ids.shape[1] + 1
+            else:
+                cache['offset'] += 1
 
             # Use torch.topk and torch.multinomial for sampling
             if filter_thres > 0:
@@ -938,37 +956,54 @@ class DALLEModel(PreTrainedModel):
 
         return images
 
-    def _forward(self, text_ids, image_ids):
+    def _forward(self, text_ids, image_ids, cache=None):
         """
-        Forward pass with conditional scaling for generation
+        Forward pass with conditional scaling for generation.
+        When cache is provided and cache['offset'] == 0: full prefill.
+        When cache['offset'] > 0: decode one new token using cached K/V.
         """
         device = text_ids.device
+        offset = cache.get('offset', 0) if cache is not None else 0
 
-        # Text tokens
-        text_ids = F.pad(text_ids, (1, 0), value=0)  # add <bos>
-        tokens = self.text_emb(text_ids)
-        tokens += self.text_pos_emb(torch.arange(text_ids.shape[1], device=device))
+        if offset == 0:
+            # Full prefill: embed all tokens
+            text_ids = F.pad(text_ids, (1, 0), value=0)  # add <bos>
+            tokens = self.text_emb(text_ids)
+            tokens += self.text_pos_emb(torch.arange(text_ids.shape[1], device=device))
 
-        # Image tokens (if any)
-        if image_ids.shape[1] > 0:
-            image_emb = self.image_emb(image_ids)
-            image_emb += self.image_pos_emb(image_emb)
-            tokens = torch.cat((tokens, image_emb), dim=1)
+            # Image tokens (if any)
+            if image_ids.shape[1] > 0:
+                image_emb = self.image_emb(image_ids)
+                image_emb += self.image_pos_emb(image_emb)
+                tokens = torch.cat((tokens, image_emb), dim=1)
 
-        # If the length exceeds the total text + image length
-        # remove the last token, since it needs not to be trained
-        seq_len = tokens.shape[1]
-        if tokens.shape[1] > self.total_seq_len:
-            seq_len = seq_len - 1
-            tokens = tokens[:, :-1]
+            # If the length exceeds the total text + image length
+            # remove the last token, since it needs not to be trained
+            seq_len = tokens.shape[1]
+            if tokens.shape[1] > self.total_seq_len:
+                seq_len -= 1
+                tokens = tokens[:, :-1]
 
-        # Send through transformer
-        out = self.transformer(tokens)
-        logits = self.to_logits(out)
+            # Send through transformer
+            out = self.transformer(tokens, cache=cache)
+            logits = self.to_logits(out)
 
-        # Apply logits mask
-        logits_mask = self.logits_mask[:, :seq_len]
-        logits.masked_fill_(logits_mask, -torch.finfo(logits.dtype).max)
+            # Apply logits mask
+            logits_mask = self.logits_mask[:, :seq_len]
+            logits.masked_fill_(logits_mask, -torch.finfo(logits.dtype).max)
+        else:
+            # Cached decode: only embed the new (last) image token
+            last_token_id = image_ids[:, -1:]
+            tokens = self.image_emb(last_token_id)
+            tokens += self.image_pos_emb(tokens)
+
+            # Send through transformer with cache (K/V are concatenated internally)
+            out = self.transformer(tokens, cache=cache)
+            logits = self.to_logits(out)
+
+            # Apply logits mask for the single new position
+            logits_mask = self.logits_mask[:, offset:offset + 1]
+            logits.masked_fill_(logits_mask, -torch.finfo(logits.dtype).max)
 
         return logits
 

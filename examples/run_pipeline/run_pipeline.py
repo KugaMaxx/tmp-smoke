@@ -46,7 +46,6 @@ def texture_to_volume(texture, min_value, max_value, num_rows, num_cols):
             
             # Extract the slice
             slice_data = np_texture[r_start:r_end, c_start:c_end]
-            slice_data = np.flip(slice_data, axis=0)
             slices.append(slice_data)
     
     # Stack slices to form 3D volume [height, width, depth]
@@ -256,7 +255,7 @@ if __name__ == '__main__':
 
     if len(frames) != 0:
         frames[0].save(
-            Path(args.output_dir) / "annimation.gif",
+            Path(args.output_dir) / "animation.gif",
             save_all=True,
             append_images=frames[1:],
             duration=200,
