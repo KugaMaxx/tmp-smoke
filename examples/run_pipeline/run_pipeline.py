@@ -1,6 +1,8 @@
 import json
 import argparse
 import numpy as np
+import imageio.v2 as imageio
+
 from tqdm import tqdm
 from PIL import Image
 from pathlib import Path
@@ -210,7 +212,7 @@ if __name__ == '__main__':
         grid = pv.ImageData(dimensions=pred_volume.shape)
         opacity = pred_volume.transpose(2, 1, 0).flatten().reshape(-1, 1) / 10
         scalars = np.zeros_like(grid.points)
-        if np.all(opacity == 0): opacity[0] = 1.0  # in case of empty volume
+        if np.all(opacity < 1./255.): opacity[0] = 1./255.  # in case of empty volume
         scalars = 255 * np.hstack((scalars, opacity))
 
         # Volume rendering
@@ -254,10 +256,9 @@ if __name__ == '__main__':
     print("Saving animation...")
 
     if len(frames) != 0:
-        frames[0].save(
-            Path(args.output_dir) / "animation.gif",
-            save_all=True,
-            append_images=frames[1:],
-            duration=200,
-            loop=0
+        imageio.mimsave(
+            Path(args.output_dir) / "animation.mp4",
+            frames,
+            fps=10,
+            macro_block_size=1,
         )
