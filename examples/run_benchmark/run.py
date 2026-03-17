@@ -6,6 +6,8 @@
 import re
 import argparse
 import numpy as np
+import imageio.v2 as imageio
+
 from PIL import Image
 from pathlib import Path
 from tqdm.auto import tqdm
@@ -274,10 +276,9 @@ if __name__ == "__main__":
     print("Saving animation...")
 
     if len(frames) != 0:
-        frames[0].save(
-            Path(args.output_dir) / "annimation.gif",
-            save_all=True,
-            append_images=frames[1:],
-            duration=200,
-            loop=0
+        imageio.mimsave(
+            Path(args.output_dir) / "animation.mp4",
+            frames,
+            fps=30,
+            macro_block_size=1,
         )
