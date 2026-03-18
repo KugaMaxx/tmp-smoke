@@ -20,13 +20,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Expand FDS data with varying heat release rates.')
     parser.add_argument(
         "--fds_case_dir",
-        default=None,
         required=True,
         type=str,
     )
     parser.add_argument(
         "--output_dir",
-        default=None,
         required=True,
         type=str,
     )
