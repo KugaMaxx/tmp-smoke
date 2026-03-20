@@ -2,6 +2,7 @@ accelerate
 datasets
 dall_e
 diffusers
+seaborn
 tensorboard
 tqdm
 torchmetrics
