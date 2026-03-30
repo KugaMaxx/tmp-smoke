@@ -73,23 +73,22 @@ if __name__ == '__main__':
     )
     parser.add_argument(
         "--revision",
-        default=None,
         type=str,
+        default=None,
         help="Revision of the pretrained model to use.",
     )
     parser.add_argument(
         "--variant",
-        default=None,
         type=str,
+        default=None,
         help="Variant of the pretrained model to use.",
     )
 
     # dataset
     parser.add_argument(
         "--dataset_name_or_path",
-        default=None,
-        required=True,
         type=str,
+        required=True,
         help="Directory containing the dataset.",
     )
     parser.add_argument(
@@ -101,28 +100,31 @@ if __name__ == '__main__':
     # others
     parser.add_argument(
         "--output_dir",
-        default="./results",
         type=str,
+        default="./results",
     )
     parser.add_argument(
         "--cache_dir",
-        default=None,
         type=str,
+        default=None,
         help="Directory to cache the data.",
     )
     parser.add_argument(
         "--guidance_scale",
-        default=1.0,
         type=float,
+        default=1.0,
         help="Guidance scale for the Stable Diffusion pipeline.",
     )
     parser.add_argument(
-        "--seed", default=42, type=int, help="Random seed for reproducibility."
+        "--seed", 
+        type=int,
+        default=42,
+        help="Random seed for reproducibility."
     )
     parser.add_argument(
         "--device",
-        default="cuda",
         type=str,
+        default="cuda",
         help='Device to run the pipeline on (e.g., "cuda" or "cpu").',
     )
     args = parser.parse_args()
@@ -175,7 +177,7 @@ if __name__ == '__main__':
         # Get the predicted texture from the pipeline
         pred_texture = pipeline(
             batch["texts"][0],
-            generator=torch.manual_seed(args.seed),
+            generator=torch.manual_seed(args.seed) if args.seed is not None else None,
             guidance_scale=args.guidance_scale,
         ).images[0]
         pred_texture = pred_texture.resize(gt_texture.size)
@@ -262,3 +264,5 @@ if __name__ == '__main__':
             fps=10,
             macro_block_size=1,
         )
+
+    print("Done!")
