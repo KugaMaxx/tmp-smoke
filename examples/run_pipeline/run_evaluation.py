@@ -41,8 +41,8 @@ if __name__ == '__main__':
     # dataset
     parser.add_argument(
         "--dataset_name_or_path",
-        required=True,
         type=str,
+        required=True,
         help="Path to the retrieval database.",
     )
     parser.add_argument(
