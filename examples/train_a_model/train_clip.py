@@ -185,8 +185,11 @@ def parse_args():
     parser.add_argument(
         "--checkpoints_total_limit",
         type=int,
-        default=1,
-        help=("Max number of checkpoints to store."),
+        default=None,
+        help=(
+            "Max number of checkpoints to store. "
+            "None means no checkpoints, 0 means keep all checkpoints."
+        ),
     )
     parser.add_argument(
         "--resume_from_checkpoint",
@@ -350,11 +353,11 @@ def prepare_dataset(args, tokenizer):
 
 def save_checkpoint(args, model, optimizer, lr_scheduler, global_step):
     # If no checkpoints are to be saved, return
-    if args.checkpoints_total_limit is not None and args.checkpoints_total_limit <= 0:
+    if args.checkpoints_total_limit is None:
         return
     
     # Delete checkpoint if total checkpoints exceed limit
-    if args.checkpoints_total_limit is not None:
+    if args.checkpoints_total_limit > 0:
         checkpoints = sorted(Path(args.output_dir).glob("checkpoint-*"), key=lambda x: int(x.stem.split("-")[1]))
         if len(checkpoints) >= args.checkpoints_total_limit - 1:
             for removing_checkpoint in checkpoints[:len(checkpoints) - args.checkpoints_total_limit + 1]:
