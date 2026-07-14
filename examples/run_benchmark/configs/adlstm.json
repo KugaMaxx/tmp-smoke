@@ -1,0 +1,9 @@
+{
+  "model_type": "adlstm",
+  "in_channels": 3,
+  "out_channels": 3,
+  "lstm_hiddens": [32, 64],
+  "lstm_num_layers": [1, 1],
+  "hidden_dims": [256, 512, 1024],
+  "upsample_dims": [128, 96, 64, 32]
+}

@@ -1,0 +1,13 @@
+{
+  "model_type": "dalle",
+  "image_size": 512,
+  "text_seq_len": 24,
+  "num_text_tokens": 10000,
+  "dim": 512,
+  "depth": 4,
+  "heads": 16,
+  "dim_head": 64,
+  "attn_dropout": 0.1,
+  "ff_dropout": 0.1,
+  "loss_img_weight": 7
+}
