@@ -837,6 +837,8 @@ class DALLEModel(PreTrainedModel):
 
         self.register_buffer('logits_mask', logits_mask, persistent=False)
 
+        self.post_init()
+
     def forward(
         self,
         inputs: torch.Tensor,

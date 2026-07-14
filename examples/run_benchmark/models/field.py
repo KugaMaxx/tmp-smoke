@@ -90,6 +90,8 @@ class FieldModel(PreTrainedModel):
 
         self.upsamplers = nn.Sequential(*modules)
 
+        self.post_init()
+
     def forward(
         self,
         inputs: torch.Tensor,
