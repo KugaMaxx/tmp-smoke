@@ -13,13 +13,7 @@ from .physics import (
 
 
 class Metrics:
-    """Compute and track validation metrics using torchmetrics.
-
-    Image-quality metrics: PSNR, SSIM, LPIPS. Physical smoke-reconstruction
-    metrics (each its own torchmetrics ``Metric`` with fixed parameters):
-    FSLA, SFLE, ODE, VE. The physical metrics run on the optical-density
-    map, i.e. the [0, 1] normalized image (OD = pixel / 255).
-    """
+    """Compute and track validation metrics using torchmetrics."""
 
     def __init__(self, device='cuda'):
         """
@@ -42,7 +36,6 @@ class Metrics:
             'ssim': self.ssim,
             'lpips': self.lpips,
             'fsla': self.fsla,
-            'sfle': self.sfle,
             'ode': self.ode,
             've': self.ve,
         }
@@ -117,7 +110,6 @@ class Metrics:
         self.lpips.update(pred_tensor, target_tensor)  # LPIPS expects [-1, 1]
 
         self.fsla.update(pred_norm, target_norm)
-        self.sfle.update(pred_norm, target_norm)
         self.ode.update(pred_norm, target_norm)
         self.ve.update(pred_norm, target_norm)
 
