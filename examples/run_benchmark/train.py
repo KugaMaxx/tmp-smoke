@@ -45,12 +45,6 @@ def parse_args():
         required=True,
         help="Path to the config file of the model (json).",
     )
-    parser.add_argument(
-        "--trust_remote_code",
-        action="store_true",
-        default=True,
-        help="Whether to trust the execution of code from datasets/models defined on the Huggingface.",
-    )
 
     # dataset
     parser.add_argument(
