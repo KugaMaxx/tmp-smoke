@@ -55,29 +55,32 @@ class Metrics:
                 - list[PIL.Image]: list of images
 
         Returns:
-            torch.Tensor: shape (B, C, H, W) in range [-1, 1]
+            torch.Tensor: shape (B, 3, H, W) in range [-1, 1]
         """
+        transform = transforms.Compose([
+            transforms.Lambda(lambda img: img if img.mode == 'RGB' else img.convert('RGB')),
+            transforms.ToTensor(),  # Converts to [0, 1]
+            transforms.Normalize([0.5] * 3, [0.5] * 3)  # Converts to [-1, 1]
+        ])
+
         # Case 1: Already a tensor
         if isinstance(input_data, torch.Tensor):
             # If 3D tensor (C, H, W), add batch dimension
             if input_data.ndim == 3:
                 input_data = input_data.unsqueeze(0)
+
+            # if 3D tensor (B, C, H, W) with 1 channel, repeat to 3 channels
+            if input_data.shape[1] == 1:
+                input_data = input_data.repeat(1, 3, 1, 1)
+
             return input_data
 
         # Case 2: Single PIL Image
         elif isinstance(input_data, Image.Image):
-            transform = transforms.Compose([
-                transforms.ToTensor(),  # Converts to [0, 1]
-                transforms.Normalize([0.5], [0.5])  # Converts to [-1, 1]
-            ])
             return transform(input_data).unsqueeze(0)  # Add batch dimension
 
         # Case 3: List of PIL Images
         elif isinstance(input_data, list) and all(isinstance(img, Image.Image) for img in input_data):
-            transform = transforms.Compose([
-                transforms.ToTensor(),
-                transforms.Normalize([0.5], [0.5])
-            ])
             tensors = [transform(img) for img in input_data]
             return torch.stack(tensors)
 

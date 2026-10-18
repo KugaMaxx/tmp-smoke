@@ -234,6 +234,9 @@ class VQModel(PreTrainedModel):
         
         # Vector quantizer
         self.vq_layer = VectorQuantizer(self.num_embeddings, self.latent_dim, self.commitment_cost, self.decay)
+
+        # Initialize weights
+        self.post_init()
         
     def encode(self, x: torch.Tensor) -> torch.Tensor:
         """Encode input to latent space"""
