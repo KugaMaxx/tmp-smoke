@@ -222,6 +222,7 @@ def process_single_case(case_info):
 
         # Extract time info
         _, seconds, milliseconds  = extract_time(q_file.stem)
+        milliseconds = int(milliseconds / 10) * 10
 
         # Concert to caption
         captions.append({
