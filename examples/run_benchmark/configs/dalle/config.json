@@ -1,0 +1,14 @@
+{
+  "attn_dropout": 0.1,
+  "depth": 4,
+  "dim": 512,
+  "dim_head": 64,
+  "ff_dropout": 0.1,
+  "heads": 16,
+  "image_size": 512,
+  "loss_img_weight": 7,
+  "model_type": "dalle",
+  "num_text_tokens": 10000,
+  "text_seq_len": 48,
+  "transformers_version": "4.52.4"
+}

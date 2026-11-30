@@ -29,7 +29,6 @@ python3 eval.py \
     --pretrained_path <output_dir> \
     --dataset_name_or_path <dataset_name> \
     --output_dir <eval_output_dir> \
-    --eval_batch_size=16 \
     --trust_remote_code
 ```
 

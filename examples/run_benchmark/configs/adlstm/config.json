@@ -1,0 +1,25 @@
+{
+  "hidden_dims": [
+    256,
+    512,
+    1024
+  ],
+  "in_channels": 6,
+  "lstm_hiddens": [
+    32,
+    64
+  ],
+  "lstm_num_layers": [
+    1,
+    1
+  ],
+  "model_type": "adlstm",
+  "out_channels": 3,
+  "transformers_version": "4.52.4",
+  "upsample_dims": [
+    128,
+    96,
+    64,
+    32
+  ]
+}

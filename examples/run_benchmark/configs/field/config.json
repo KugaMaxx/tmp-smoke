@@ -1,0 +1,23 @@
+{
+  "dropout": 0.2,
+  "in_channels": 6,
+  "lstm_hiddens": [
+    32,
+    64
+  ],
+  "lstm_num_layers": [
+    1,
+    2
+  ],
+  "model_type": "field_model",
+  "out_channels": 3,
+  "transformers_version": "4.52.4",
+  "upsample_dims": [
+    32,
+    128,
+    96,
+    64,
+    48,
+    32
+  ]
+}

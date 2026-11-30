@@ -1,15 +1,15 @@
+from .standard import StandardMetrics
 from .physics import (
+    PhysicsMetrics,
     FireSourceLocalizationAccuracy,
-    SmokeFrontLocalizationError,
     OpticalDensityError,
     VisibilityError,
 )
-from .metrics import Metrics
 
 __all__ = [
-    "Metrics",
+    "StandardMetrics",
+    "PhysicsMetrics",
     "FireSourceLocalizationAccuracy",
-    "SmokeFrontLocalizationError",
     "OpticalDensityError",
     "VisibilityError",
 ]

@@ -14,13 +14,10 @@ from tqdm.auto import tqdm
 
 import torch
 from torchvision import transforms
-
 from datasets import load_dataset
-
 from transformers import set_seed
 
 from models import prepare_model
-from lychee_smore.utils import Metrics
 
 import pyvista as pv
 
@@ -256,12 +253,6 @@ if __name__ == "__main__":
             plotter.add_volume(grid, scalars=scalars.astype(np.uint8), cmap='gray', opacity='linear')
             plotter.screenshot(image_path)
             plotter.clear_actors()
-
-            # # Evaluation if needed
-            # metrics = Metrics(device=args.device)
-            # metrics.update(result['outputs'], batch['pixel_values'])
-            # metrics.compute()
-            # print(metrics.summarize())
 
             # Append the image to frames
             frames.append(Image.open(image_path))

@@ -11,6 +11,8 @@ from pathlib import Path
 from tqdm.auto import tqdm
 
 import torch
+import numpy as np
+from PIL import Image
 from torchvision import transforms
 
 from datasets import load_dataset
@@ -18,11 +20,54 @@ from datasets import load_dataset
 from transformers import set_seed
 
 from models import prepare_model
-from lychee_smore.utils import Metrics
+from lychee_smore.utils import StandardMetrics, PhysicsMetrics
 
 
 # Setup logging
 logger = logging.getLogger(__name__)
+
+
+def texture_to_projection(texture, min_value, max_value, num_rows, num_cols):
+    """
+    Convert a texture image to a 2D projection.
+    """
+    # Grayscale in [0, 1]
+    np_texture = ((texture.clamp(-1.0, 1.0) + 1.0) / 2.0).mean(dim=0)
+
+    # Get dimensions of the flipbook texture
+    texture_height, texture_width = np_texture.shape
+
+    # Calculate dimensions of each individual slice
+    slice_height = texture_height // num_rows
+    slice_width = texture_width // num_cols
+
+    # Extract individual slices from the flipbook
+    slices = []
+    for row in range(num_rows):
+        for col in range(num_cols):
+            # Calculate the position of this slice in the flipbook
+            y_start = row * slice_height
+            y_end = y_start + slice_height
+            x_start = col * slice_width
+            x_end = x_start + slice_width
+
+            # Extract the slice
+            slices.append(np_texture[y_start:y_end, x_start:x_end])
+
+    # Stack slices into [height, width, depth] and restore the physical value range
+    slices = torch.stack(slices, dim=2)
+    slices = slices * (max_value - min_value) + min_value
+
+    # Integrate along depth; the projection range scales with the number of slices
+    num_slices = slices.shape[2]
+    min_projection = min_value * num_slices
+    max_projection = max_value * num_slices
+
+    projection = slices.sum(dim=2)
+    projection = (projection - min_projection) / (max_projection - min_projection)
+
+    # Back to [-1, 1], the input range expected by PhysicsMetrics
+    return (projection * 2.0 - 1.0).unsqueeze(0)
 
 
 def parse_args():
@@ -93,14 +138,6 @@ def parse_args():
         ),
     )
 
-    # evaluation parameters
-    parser.add_argument(
-        "--eval_batch_size",
-        type=int,
-        default=1,
-        help="Batch size for evaluation."
-    )
-    
     # directories
     parser.add_argument(
         "--output_dir",
@@ -188,6 +225,10 @@ def prepare_dataset(args):
         return {
             "pixel_values": pixel_values,
             "inputs": inputs,
+            "num_rows": [example["num_rows"] for example in examples],
+            "num_cols": [example["num_cols"] for example in examples],
+            "min_value": [example["min_value"] for example in examples],
+            "max_value": [example["max_value"] for example in examples],
         }
 
     # DataLoader for validation
@@ -195,7 +236,7 @@ def prepare_dataset(args):
         dataset['validation'],
         shuffle=False,  # No shuffling for evaluation
         collate_fn=collate_fn,
-        batch_size=args.eval_batch_size,
+        batch_size=1,
         num_workers=args.dataloader_num_workers
     )
 
@@ -237,7 +278,8 @@ if __name__ == "__main__":
     logger.info(f"Total validation samples: {len(dataloader.dataset)}")
 
     # Initialize metrics
-    metrics = Metrics(device=args.device)
+    standard_metrics = StandardMetrics(device=args.device)
+    physics_metrics = PhysicsMetrics(device=args.device)
 
     # Final validation after all epochs
     logger.info("============ Model Evaluation ============")
@@ -245,6 +287,9 @@ if __name__ == "__main__":
         progress_bar = tqdm(dataloader, desc="Evaluating")
         
         for i, batch in enumerate(progress_bar):
+            # Get the ground truth texture
+            gt_texture = batch['pixel_values'][0]
+
             # Move batch to device
             batch = {
                 k: v.to(args.device) if isinstance(v, torch.Tensor) else v
@@ -256,13 +301,18 @@ if __name__ == "__main__":
                 pixel_values=batch["pixel_values"],
                 inputs=batch["inputs"],
             )
+            pred_texture = result['outputs'][0]
 
-            # Update metrics
-            metrics.update(result['outputs'], batch["pixel_values"])
+            # Calculate standard image reconstruction metrics
+            standard_metrics.update(pred_texture, gt_texture)
 
-    # Compute final metrics
-    metrics.compute()
+            # Calculate physics-based metrics
+            layout = (batch["min_value"][0], batch["max_value"][0], batch["num_rows"][0], batch["num_cols"][0])
+            gt_projection = texture_to_projection(gt_texture, *layout)
+            pred_projection = texture_to_projection(pred_texture, *layout)
+            physics_metrics.update(pred_projection, gt_projection)
     
     # Log final metrics
     logger.info("Evaluation completed.")
-    logger.info(f"\n{metrics.summarize()}")
+    logger.info(f"Standard metrics:\n{standard_metrics.summarize()}")
+    logger.info(f"Physics metrics:\n{physics_metrics.summarize()}")

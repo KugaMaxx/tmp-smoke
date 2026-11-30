@@ -1,19 +1,14 @@
 import torch
 from PIL import Image
 from torchvision import transforms
-from torchmetrics.image import PeakSignalNoiseRatio, StructuralSimilarityIndexMeasure
-from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
-
-from .physics import (
-    FireSourceLocalizationAccuracy,
-    SmokeFrontLocalizationError,
-    OpticalDensityError,
-    VisibilityError,
-)
 
 
-class Metrics:
-    """Compute and track validation metrics using torchmetrics."""
+class BaseMetrics:
+    """Shared input handling and bookkeeping for a group of torchmetrics metrics.
+
+    Subclasses register their metric instances in ``self._metrics`` and
+    implement ``_update(pred_tensor, target_tensor, pred_norm, target_norm)``.
+    """
 
     def __init__(self, device='cuda'):
         """
@@ -21,24 +16,8 @@ class Metrics:
             device: Device used by all torchmetrics metrics.
         """
         self.device = device
-
-        self.psnr = PeakSignalNoiseRatio(data_range=1.0).to(device)
-        self.ssim = StructuralSimilarityIndexMeasure(data_range=1.0).to(device)
-        self.lpips = LearnedPerceptualImagePatchSimilarity(net_type='alex').to(device)
-
-        self.fsla = FireSourceLocalizationAccuracy(d_th=2.0, meters_per_pixel=0.05, fire_rel_thresh=0.5).to(device)
-        self.ode = OpticalDensityError(tau=0.005).to(device)
-        self.ve = VisibilityError(od_floor=1.0 / 255.0).to(device)
-
-        # metric instances
-        self._metrics = {
-            'psnr': self.psnr,
-            'ssim': self.ssim,
-            'lpips': self.lpips,
-            'fsla': self.fsla,
-            'ode': self.ode,
-            've': self.ve,
-        }
+        self._metrics = {}
+        self._num_updates = 0
 
     def _normalize_for_display(self, tensor):
         """Convert from [-1, 1] to [0, 1] range."""
@@ -90,6 +69,10 @@ class Metrics:
                 "Expected torch.Tensor, PIL.Image, or list[PIL.Image]"
             )
 
+    def _update(self, pred_tensor, target_tensor, pred_norm, target_norm):
+        """Feed one batch to the metrics. ``*_tensor`` is in [-1, 1], ``*_norm`` in [0, 1]."""
+        raise NotImplementedError
+
     def update(self, pred, target):
         """
         Compute and accumulate all metrics for a batch.
@@ -104,24 +87,18 @@ class Metrics:
         pred_tensor = self._convert_to_tensor(pred).to(self.device)
         target_tensor = self._convert_to_tensor(target).to(self.device)
 
-        # [0, 1] range for PSNR, SSIM and the optical-density physical metrics.
         pred_norm = self._normalize_for_display(pred_tensor)
         target_norm = self._normalize_for_display(target_tensor)
 
-        self.psnr.update(pred_norm, target_norm)
-        self.ssim.update(pred_norm, target_norm)
-        self.lpips.update(pred_tensor, target_tensor)  # LPIPS expects [-1, 1]
-
-        self.fsla.update(pred_norm, target_norm)
-        self.ode.update(pred_norm, target_norm)
-        self.ve.update(pred_norm, target_norm)
+        self._update(pred_tensor, target_tensor, pred_norm, target_norm)
+        self._num_updates += 1
 
     def compute(self):
         """Compute final metrics across all accumulated data.
 
         Returns a dict of metric-name -> float value.
         """
-        if self.psnr.total == 0:
+        if self._num_updates == 0:
             return {name: float('nan') for name in self._metrics}
 
         return {name: metric.compute().item() for name, metric in self._metrics.items()}
@@ -130,6 +107,7 @@ class Metrics:
         """Reset all metrics for new evaluation."""
         for metric in self._metrics.values():
             metric.reset()
+        self._num_updates = 0
 
     def summarize(self):
         """
