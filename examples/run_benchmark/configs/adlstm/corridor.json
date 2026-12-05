@@ -4,7 +4,8 @@
     512,
     1024
   ],
-  "in_channels": 6,
+  "image_size": 512,
+  "in_channels": 8,
   "lstm_hiddens": [
     32,
     64

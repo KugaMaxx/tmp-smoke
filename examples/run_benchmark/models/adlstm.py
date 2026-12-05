@@ -1,3 +1,4 @@
+import logging
 from typing import Optional, Union, Tuple
 
 import torch
@@ -6,6 +7,8 @@ import torch.nn.functional as F
 
 from transformers import PretrainedConfig, PreTrainedModel
 from transformers.modeling_outputs import BaseModelOutput
+
+logger = logging.getLogger(__name__)
 
 
 class ADLSTMConfig(PretrainedConfig):
@@ -16,6 +19,7 @@ class ADLSTMConfig(PretrainedConfig):
     
     def __init__(
         self,
+        image_size: int = 512,
         in_channels: int = 3,
         out_channels: int = 3,
         lstm_hiddens: list = [32, 64],
@@ -24,13 +28,14 @@ class ADLSTMConfig(PretrainedConfig):
         upsample_dims: list = [128, 96, 64, 32],
         **kwargs
     ):
+        self.image_size = image_size
         self.in_channels = in_channels
         self.out_channels = out_channels
         self.lstm_hiddens = lstm_hiddens
         self.lstm_num_layers = lstm_num_layers
         self.hidden_dims = hidden_dims
         self.upsample_dims = upsample_dims
-        
+
         super().__init__(**kwargs)
 
 
@@ -46,12 +51,29 @@ class ADLSTM(PreTrainedModel):
         
         # Store config parameters
         self.config = config
+        self.image_size = config.image_size
         self.in_channels = config.in_channels
         self.out_channels = config.out_channels
         self.lstm_hiddens = config.lstm_hiddens
         self.lstm_num_layers = config.lstm_num_layers
         self.hidden_dims = config.hidden_dims
         self.upsample_dims = config.upsample_dims
+
+        # Check that image_size is divisible by 2^len
+        upsample_factor = 2 ** len(self.upsample_dims)
+        assert self.image_size % upsample_factor == 0, (
+            f"image_size={self.image_size} must be divisible by 2^{len(self.upsample_dims)}"
+            f"={upsample_factor} to match the {len(self.upsample_dims)} upsampling stages."
+        )
+
+        # Check that the last hidden dimension matches the required feature map size
+        self.feature_map_size = self.image_size // upsample_factor
+        required_final_dim = self.feature_map_size * self.feature_map_size
+        assert self.hidden_dims[-1] == required_final_dim, (
+            f"hidden_dims[-1]={self.hidden_dims[-1]} must equal "
+            f"(image_size / 2^{len(self.upsample_dims)})^2 = {required_final_dim} "
+            f"for image_size={self.image_size}."
+        )
 
         # Create LSTM layers
         self.lstm_layers = nn.ModuleList()
@@ -128,37 +150,39 @@ class ADLSTM(PreTrainedModel):
         for lstm_layer in self.lstm_layers:
             x, _ = lstm_layer(x)
 
-        # Get last timestep 
+        # Get last timestep
         x = x[:, -1, :]  # (batch_size, final_lstm_hidden)
 
         # Pass through all Dense layers
         x = self.denses(x)
 
-        # Reshape for CNN input
-        hidden_size = (
-            int(pixel_values.size(2) / (2 ** len(self.upsample_dims))),
-            int(pixel_values.size(3) / (2 ** len(self.upsample_dims)))
-        )
-        
-        if hidden_size[0] * hidden_size[1] < x.size(1):
-            # Truncate if too large
-            x = x[:, :hidden_size[0] * hidden_size[1]]
-            print(f"Warning: Truncating LSTM output from {x.size(1)} to {hidden_size[0] * hidden_size[1]} to fit the feature map size.")
+        # Reshape to (batch_size, 1, feature_map_size, feature_map_size)
+        x = x.view(x.size(0), 1, self.feature_map_size, self.feature_map_size)
 
-        elif hidden_size[0] * hidden_size[1] > x.size(1):
-            # Zero-pad if too small
-            pad_size = hidden_size[0] * hidden_size[1] - x.size(1)
-            pad = torch.zeros(x.size(0), pad_size, device=x.device)
-            x = torch.cat([x, pad], dim=1)
-            print(f"Warning: Padding LSTM output from {x.size(1)} to {hidden_size[0] * hidden_size[1]} to fit the feature map size.")
-
-        x = x.view(x.size(0), 1, hidden_size[0], hidden_size[1])
-
-        # Upsampling path
+        # Upsampling path (outputs will be image_size × image_size)
         outputs = self.upsamplers(x)
-        
-        # Calculate loss if pixel_values provided
-        loss = F.mse_loss(outputs, pixel_values)
+
+        # Determine target size for interpolation and loss
+        loss = None
+        if pixel_values is not None:
+            target_height = pixel_values.size(2)
+            target_width = pixel_values.size(3)
+
+            # Interpolate output to match pixel_values size if needed
+            if outputs.size(2) != target_height or outputs.size(3) != target_width:
+                logger.info(
+                    f"Input resolution {target_height}x{target_width} doesn't match model's image_size {self.image_size}. "
+                    f"Will interpolate output from {outputs.size(2)}x{outputs.size(3)} to {target_height}x{target_width}"
+                )
+                outputs = F.interpolate(
+                    outputs,
+                    size=(target_height, target_width),
+                    mode='bilinear',
+                    align_corners=False
+                )
+
+            # Calculate MSE loss
+            loss = F.mse_loss(outputs, pixel_values)
 
         # Return dictionary
         return {

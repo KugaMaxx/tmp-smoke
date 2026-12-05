@@ -1,9 +1,5 @@
-#!/usr/bin/env python
-#
-# This is a varient of DALLE-pytorch.
-# https://github.com/lucidrains/DALLE-pytorch
-
 import os
+import logging
 from collections import deque
 from typing import Optional, Literal, Union, Tuple
 
@@ -14,6 +10,8 @@ from torch.amp import autocast
 
 from transformers import GPT2Tokenizer
 from transformers import PretrainedConfig, PreTrainedModel
+
+logger = logging.getLogger(__name__)
 
 
 def load_model(path):
@@ -845,23 +843,11 @@ class DALLEModel(PreTrainedModel):
         pixel_values: Optional[torch.Tensor] = None,
         **kwargs
     ):
-        # Normalize pixel values to [0, 1]
-        image = (pixel_values + 1) / 2
-
-        if image.size(2) != self.image_size or image.size(3) != self.image_size:
-            image = F.interpolate(
-                image,
-                size=(self.image_size, self.image_size),
-                mode="bilinear",
-                align_corners=False,
-            )
-
-        # Numbering tokenizer
+        # Convert to text ids
         hist_len = int(self.text_seq_len / inputs.size(1))
         assert hist_len > 0, \
             f"text_seq_len ({self.text_seq_len}) must be >= number of sensors {inputs.size(1)}"
 
-        # Convert to text ids
         text_ids = inputs[..., :hist_len].contiguous().view(inputs.size(0), -1)
         text_ids = (text_ids * 1E4).long()
         text_ids = text_ids.clamp(0, self.num_text_tokens - 1) + 1 # ensure within vocab range, reserve 0 for padding
@@ -869,21 +855,43 @@ class DALLEModel(PreTrainedModel):
         # Generate images during inference
         if not self.training:
             pred_images = self._generate_images(text_ids)
-            # Convert back to [-1, 1] range and resize to original image size
+            # Convert back to [-1, 1] range
             pred_images = (pred_images * 2) - 1
 
-            if pred_images.size(2) != pixel_values.size(2) or pred_images.size(3) != pixel_values.size(3):
-                pred_images = F.interpolate(
-                    pred_images,
-                    size=(pixel_values.size(2), pixel_values.size(3)),
-                    mode="bilinear",
-                    align_corners=False,
-                )
-            
+            # Handle pixel_values for resizing if provided
+            if pixel_values is not None:
+                if pred_images.size(2) != pixel_values.size(2) or pred_images.size(3) != pixel_values.size(3):
+                    logger.info(f"Interpolating DALLE output from {pred_images.size(2)}x{pred_images.size(3)} to {pixel_values.size(2)}x{pixel_values.size(3)}")
+                    pred_images = F.interpolate(
+                        pred_images,
+                        size=(pixel_values.size(2), pixel_values.size(3)),
+                        mode="bilinear",
+                        align_corners=False,
+                    )
+
             return {
                 'outputs': pred_images,
                 'loss': None
             }
+
+        # Training mode - need pixel_values
+        if pixel_values is None:
+            raise ValueError("pixel_values must be provided during training")
+
+        # Normalize pixel values to [0, 1]
+        image = (pixel_values + 1) / 2
+
+        if image.size(2) != self.image_size or image.size(3) != self.image_size:
+            logger.warning(
+                f"Input resolution {image.size(2)}x{image.size(3)} doesn't match model's image_size {self.image_size}. "
+                f"Interpolating to {self.image_size}x{self.image_size}."
+            )
+            image = F.interpolate(
+                image,
+                size=(self.image_size, self.image_size),
+                mode="bilinear",
+                align_corners=False,
+            )
 
         # Convert to image ids
         image_ids = self.vae.get_codebook_indices(image)
