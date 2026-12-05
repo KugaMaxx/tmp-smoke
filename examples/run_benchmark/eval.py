@@ -1,8 +1,3 @@
-
-#!/usr/bin/env python
-# 
-# Evaluation script for benchmark models
-
 import re
 import argparse
 import datetime
@@ -29,10 +24,15 @@ logger = logging.getLogger(__name__)
 
 def texture_to_projection(texture, min_value, max_value, num_rows, num_cols):
     """
-    Convert a texture image to a 2D projection.
+    Convert a flipbook texture image to a 2D projection.
     """
-    # Grayscale in [0, 1]
-    np_texture = ((texture.clamp(-1.0, 1.0) + 1.0) / 2.0).mean(dim=0)
+    # Convert PIL Image to numpy array if needed
+    if isinstance(texture, Image.Image):
+        np_texture = np.array(texture.convert('L'))  # Convert to grayscale
+    else:
+        np_texture = np.array(texture)
+        if np_texture.ndim == 3:
+            np_texture = np_texture[:, :, 0]  # Take first channel if RGB
 
     # Get dimensions of the flipbook texture
     texture_height, texture_width = np_texture.shape
@@ -46,16 +46,16 @@ def texture_to_projection(texture, min_value, max_value, num_rows, num_cols):
     for row in range(num_rows):
         for col in range(num_cols):
             # Calculate the position of this slice in the flipbook
-            y_start = row * slice_height
-            y_end = y_start + slice_height
-            x_start = col * slice_width
-            x_end = x_start + slice_width
+            r_start = row * slice_height
+            r_end = r_start + slice_height
+            c_start = col * slice_width
+            c_end = c_start + slice_width
 
             # Extract the slice
-            slices.append(np_texture[y_start:y_end, x_start:x_end])
+            slices.append(np_texture[r_start:r_end, c_start:c_end])
 
     # Stack slices into [height, width, depth] and restore the physical value range
-    slices = torch.stack(slices, dim=2)
+    slices = np.stack(slices, axis=2).astype(np.float32) / 255.0
     slices = slices * (max_value - min_value) + min_value
 
     # Integrate along depth; the projection range scales with the number of slices
@@ -63,11 +63,13 @@ def texture_to_projection(texture, min_value, max_value, num_rows, num_cols):
     min_projection = min_value * num_slices
     max_projection = max_value * num_slices
 
-    projection = slices.sum(dim=2)
+    projection = slices.sum(axis=2)
     projection = (projection - min_projection) / (max_projection - min_projection)
 
-    # Back to [-1, 1], the input range expected by PhysicsMetrics
-    return (projection * 2.0 - 1.0).unsqueeze(0)
+    # Back to an 8-bit grayscale image (rounded, not truncated)
+    projection = np.clip(np.round(projection * 255.0), 0, 255).astype(np.uint8)
+
+    return Image.fromarray(projection)
 
 
 def parse_args():
@@ -201,9 +203,10 @@ def prepare_dataset(args):
             ]
         )
         images = [image.convert("RGB") for image in examples[args.image_column]]
-        images = [image_transforms(image) for image in images]
 
-        examples["pixel_values"] = images
+        # Original-resolution GT for metrics; resized tensors only feed the model
+        examples["images"] = images
+        examples["pixel_values"] = [image_transforms(image) for image in images]
 
         texts = [re.split(r'\s*;\s*', caption.strip()) for caption in examples[args.caption_column]]
         texts = [
@@ -223,8 +226,9 @@ def prepare_dataset(args):
         inputs = torch.stack([example["inputs"] for example in examples])
 
         return {
-            "pixel_values": pixel_values,
             "inputs": inputs,
+            "pixel_values": pixel_values,
+            "images": [example["images"] for example in examples],
             "num_rows": [example["num_rows"] for example in examples],
             "num_cols": [example["num_cols"] for example in examples],
             "min_value": [example["min_value"] for example in examples],
@@ -287,8 +291,8 @@ if __name__ == "__main__":
         progress_bar = tqdm(dataloader, desc="Evaluating")
         
         for i, batch in enumerate(progress_bar):
-            # Get the ground truth texture
-            gt_texture = batch['pixel_values'][0]
+            # Get the ground truth texture at its original resolution
+            gt_texture = batch['images'][0]
 
             # Move batch to device
             batch = {
@@ -302,6 +306,11 @@ if __name__ == "__main__":
                 inputs=batch["inputs"],
             )
             pred_texture = result['outputs'][0]
+
+            # Convert to an PIL image, then resize to the ground truth texture size
+            pred_texture = ((pred_texture.float().clamp(-1.0, 1.0) + 1.0) / 2.0 * 255.0).round()
+            pred_texture = Image.fromarray(pred_texture.permute(1, 2, 0).byte().cpu().numpy())
+            pred_texture = pred_texture.resize(gt_texture.size, resample=Image.Resampling.BICUBIC)
 
             # Calculate standard image reconstruction metrics
             standard_metrics.update(pred_texture, gt_texture)
